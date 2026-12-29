@@ -1,0 +1,886 @@
+---
+title: "ATRT Fig5 scripts"
+output: html_notebook
+---
+```{r}
+library(reshape2)
+library(NMF)
+library(ggplot2)
+library(ggpubr)
+library(scales)
+library(writexl)
+library(readxl)
+library(pals)
+library(RColorBrewer)
+library(viridis)
+library(Seurat)
+library(SeuratWrappers)
+library(tidyverse)
+library(pheatmap)
+library(dittoSeq)
+library(BiocManager)
+library(archive)
+library(readr)
+library(dplyr)
+library(tidyr)
+library(DESeq2)
+library(tibble)
+library(biomaRt)
+library(cowplot)
+library(sctransform)
+library(Hmisc)
+library(openxlsx)
+library(monocle3)
+library(htmltools)
+library(ggalluvial)
+library(circlize)
+library(ComplexHeatmap)
+library(org.Mm.eg.db)
+library(org.Hs.eg.db)
+library(clusterProfiler)
+library(DOSE)
+library(enrichplot)
+library(FNN)
+library(spdep)
+library(GSVA)
+library(corrplot)
+library(survminer)
+library(futile.logger)
+library(SummarizedExperiment)
+library(SingleCellExperiment)
+library(survival)
+library(scater)
+library(CellChat)
+library(patchwork)
+library(ggVennDiagram)
+library(ggvenn)
+library(reticulate)
+```
+
+
+
+```{r}
+#Fig 5b
+dir <- getwd()
+geneClusters = read.csv(file.path(dir,"for Clustprof_hDAM.csv"), header = TRUE, sep=";")
+hDAM_vector <- geneClusters$hDAM
+hDAM_ids <- bitr(hDAM_vector, fromType = "SYMBOL", toType = "ENTREZID", OrgDb = org.Hs.eg.db)
+hDAM_GOresults <- enrichGO(gene = hDAM_ids$ENTREZID, OrgDb = org.Hs.eg.db,
+                           keyType = "ENTREZID", 
+                           ont = "ALL",
+                           pAdjustMethod = "BH",
+                           pvalueCutoff = 0.05,
+                           qvalueCutoff = 0.2)
+options(enrichplot.colours = c("darkmagenta", "lightyellow"))
+selected_categories <- hDAM_GOresults$Description[c(1,11,16,23,215)]
+plot <- dotplot(hDAM_GOresults, 
+              font.size = 12, 
+              showCategory = selected_categories)
+plot
+```
+
+
+```{r}
+#Fig 5c
+mATRT_TME_MS <- readRDS(file.path(dir,"seuratData_mATRT_Immune.rds"))#load integarted seurat object containing immune cells from GEMM tumors
+DefaultAssay(mATRT_TME_MS) <- "RNA"
+Idents(mATRT_TME_MS) <- "new_clustering"
+
+clustnew <- subset(mATRT_TME_MS, subset = new_clustering == "25")
+DefaultAssay(clustnew) <- "integrated"
+DimPlot(clustnew)
+clustnew <- RunPCA(clustnew)
+clustnew <- FindNeighbors(clustnew, reduction = "pca", dims = 1:20)
+clustnew <- FindClusters(clustnew, resolution = 2)
+
+DimPlot(clustnew, group.by = "integrated_snn_res.2", pt.size = 1.5, label = T, label.size = 6)
+cellsClust <- WhichCells(clustnew, idents = 1)
+
+Idents(mATRT_TME_MS, cells = cellsClust) <- 27
+mATRT_TME_MS$new_clustering <- factor(Idents(mATRT_TME_MS), levels = 0:27)
+Idents(mATRT_TME_MS) <- mATRT_TME_MS$new_clustering
+DimPlot(mATRT_TME_MS, group.by = "new_clustering", pt.size = 1, label = T, label.size = 6)
+Idents(mATRT_TME_MS) <- "new_clustering"
+mATRT_TME_MS <- RenameIdents(mATRT_TME_MS, "24"="Cycling","13"="Cycling","0"="DAM","20"="DAM","25"="DAM",
+                               "27"="Homeo_Mg","4"="IFN_Mye","11"="Inflam_Mye","18"="Inflam_Mye","7"="Neutrophil",
+                               "6"="T-cell","9"="T-cell","14"="T-cell","19"="Bcell","15"="DC","21"="Oligodendrocytes",
+                             "22"="Unass","8"="Unass","16"="Unass","23"="Unass")
+mATRT_TME_MS$Annotation = mATRT_TME_MS@active.ident
+
+DimPlot(mATRT_TME_MS, group.by = "Annotation", pt.size = 1, label = T, label.size = 4,shuffle = T)+NoLegend()
+
+clusterList <- c("Cycling","DAM","Homeo_Mg","IFN_Mye","Inflam_Mye","Neutrophil","T-cell","Bcell","DC","Oligodendrocytes")
+mATRT_TME_MS_1 = subset(mATRT_TME_MS, subset = Annotation %in% clusterList)
+Idents(mATRT_TME_MS_1) <- "Annotation"
+DotPlot(mATRT_TME_MS_1, features = list("TME"=(list("Mki67","Top2a","Cenpf","Pcna",
+                                                    "Prdx1","Spp1","Fth1","Cd63","Ftl1","Apoe","Cx3cr1","Tmem119","Csf1r","P2ry12","Ccl3","Ccl4","Cd83",
+                                                    "Isg15","Ifit1","Ifit2","Oasl1","H2-Eb1","H2-Ab1","H2-Aa","Cd74","Il1b","S100a8","S100a9","Ngp","Camp",
+                                                    "Cd3g","Cd3d","Cd3e","Cd8a","Klrd1","Cd28","Rora","Nkg7",
+                                                    "Ms4a1","Cd79a","Cd79b","Cd19","Batf3","Irf8","Ccr7","Anxa3","Plp1","Mbp","Mag","Mog"))),col.min = 0, 
+        dot.min = 0, dot.scale = 6, idents = NULL, group.by = NULL,
+        split.by = NULL, cluster.idents = FALSE, scale = TRUE, scale.by = "radius",
+        scale.min = NA, scale.max = NA)+RotatedAxis()+ theme(plot.title = element_blank(),axis.title.x = element_blank())+
+  scale_colour_viridis_c(option = "magma",direction = -1)
+
+DimPlot(mATRT_TME_MS_1, group.by = c("Annotation"), cols = c(                                      "Cycling"="mediumaquamarine","DAM"="deeppink","Homeo_Mg"="darkorange","IFN_Mye"="darkcyan","Inflam_Mye"="gold","Neutrophil"="darkmagenta",
+                                                      "T-cell"="navy","Bcell"="mediumslateblue","DC"="plum","Oligodendrocytes"="lightcoral"), label = F, raster = F)
+
+```
+
+
+```{r}
+#Fig 5d
+
+seuratObject <- readRDS(file.path(dir,"ATRTall_FRP.rds"))
+seuratObject_sub = subset(seuratObject, subset = predLR_rev %in% clusterList)
+DimPlot(seuratObject_sub, group.by = "predLR_rev",raster = F)
+DefaultAssay(seuratObject) <- "RNA"
+clusterList <- c("DAM","CAM","Microglia")
+Idents(seuratObject_sub) <- "predLR_rev"
+DotPlot(seuratObject_sub, features = list("Immunoregulatory"=c("CD68")), col.min = 0, dot.min = 0, dot.scale = 6, idents = NULL, group.by = NULL,
+        split.by = NULL, cluster.idents = FALSE, scale = TRUE, scale.by = "radius",
+        scale.min = NA, scale.max = NA)+theme_bw() +theme(plot.title = element_blank(),axis.title.x = element_blank())+
+  scale_colour_viridis_c(option = "magma",direction = -1)
+```
+
+
+```{r}
+#Fig 5e
+source(file.path(dir,"blukSCE.R"))
+
+blukSCE_ATRT <- readRDS(file.path(dir,"ATRT.SCE.CBTN.rds"))
+gene_sets <- list(
+     "CAM"   = c("MRC1", "SELENOP", "F13A1", "CD163", "C1QA", "LYVE1","FOLR2","CD209","SELENOP","LILRB5"),
+    "DAM"   = c("SPP1", "CTSB", "FTL", "CD9", "CTSD", "MIF","FTH1","CTSL","SOD2","VEGFA"),
+    "Microglia"   = c("P2RY12", "CX3CR1", "BHLHE41", "TMEM119", "PADI2", "CH25H","OLR1","OLFML3","TREM2","C3")
+)
+gene_sets
+
+scores <- ProgramScores(
+  sce = blukSCE_ATRT,
+  assay_name = "TPM",
+  gene_sets = gene_sets,
+  method = "ssgsea",
+  transform = FALSE,
+)
+
+##  Added to MetaData
+rownames(scores)
+
+blukSCE_ATRT <- SaveProgramScores(
+  sce = blukSCE_ATRT,
+  scores = scores,
+  prefix = "",
+  overwrite = TRUE
+)
+
+## Adding MaxStat
+
+for (mp in rownames(scores)) {
+  col_name <- paste0("Survival_", mp)
+  
+  blukSCE_ATRT[[col_name]] <- GeneToSurvivalGroup(
+    blukSCE_ATRT,
+    gene    = mp,
+    time    = "OS_TIME_Year",
+    event   = "OS_EVENT",
+    method  = "maxstat",
+    maxstat_surv_categorize = FALSE
+  )
+  
+  message("Done: ", col_name)
+}
+
+survival_colnames <-  grep("^Survival_", colnames(colData(blukSCE_ATRT)), value = TRUE)
+
+survival_colnames
+
+plotTSNE(blukSCE_ATRT, colour_by = "Survival_DAM", 
+         point_size = 4,
+         text_by = "Survival_DAM", text_size = 5) +
+  scale_colour_manual(values = c(
+    "high" =  "#d62728",
+    "low"  = "#1f77b4"
+  ))+
+plotTSNE(blukSCE_ATRT, colour_by = "Survival_CAM", 
+         point_size = 4,
+         text_by = "Survival_CAM", text_size = 5) +
+  scale_colour_manual(values = c(
+    "high" =  "#d62728",
+    "low"  = "#1f77b4"
+  ))+
+plotTSNE(blukSCE_ATRT, colour_by = "Survival_Microglia", 
+         point_size = 4,
+         text_by = "Survival_Microglia", text_size = 5) +
+  scale_colour_manual(values = c(
+    "high" =  "#d62728",
+    "low"  = "#1f77b4"
+  ))
+
+
+fit <- survfit(
+  Surv(OS_TIME_Year, OS_EVENT) ~ Survival_DAM, # ✅  Modify
+  data = as.data.frame(colData(blukSCE_ATRT))
+)
+p1 <- ggsurvplot(
+  fit,
+  data = as.data.frame(colData(blukSCE_ATRT)),
+  size = 1.2,
+  conf.int = TRUE,
+  conf.int.style = "step",
+  pval = TRUE,
+  risk.table = TRUE,
+  risk.table.col = "strata",
+  risk.table.height = 0.28,
+  ggtheme = theme_bw(),
+  title = paste("Overall Survival by", "DAM", "Expression"),#change DAM to CAM and Microglia for plotting respective survival plots
+  xlab = "Time (Years)",
+  ylab = "Survival Probability",
+  surv.median.line = "hv",
+  xlim = c(0, 10),        # ✅ Set x-axis limit here
+  break.x.by = 1,         # ✅ Adjust breaks to match new range
+  palette = c("#1f77b4", "#d62728")
+)
+
+p1
+
+combined <- arrange_ggsurvplots(
+  list(p),
+  print = FALSE,
+  ncol = 1,
+  nrow = 1
+)
+```
+
+
+```{r}
+#Fig 5f, S10j
+
+#Fig 5f
+expression_file <-(file.path(dir,"data_rna_seq_v2_mrna.txt"))
+clinical_file <- (file.path(dir,"check.txt"))
+
+expr_data <- read.delim(expression_file, header = T,row.names = 1)
+clinical_data <- read.delim(clinical_file, header = T)
+
+#check data
+head(expr_data)
+head(clinical_data)
+
+clinical_data2<-clinical_data[5:length(clinical_data[,1]),]
+colnames(clinical_data2)<-clinical_data[4,]
+
+#restructure data
+expr_data2<-expr_data
+colN<- colnames(expr_data2)
+for (i in 1:length(colN)) {
+  
+  if(startsWith(colN[i], "X")){
+    colN[i] <-substring(colN[i],2)} else {
+      colN[i]<- colN[i]
+    }
+  
+  colN[i]<-gsub("\\.","-",colN[i])
+} 
+colnames(expr_data2)<-colN
+
+
+#check which different categories of informations are available 
+unique(colnames(clinical_data2))
+head(clinical_data2)
+
+
+#filter metadata for respective subtypes
+unique(clinical_data2$MOLECULAR_SUBTYPE) #I found CANCER_GROUP to be the most effective for my project. However, you could as well filter by MOLECULAR_SUBTYPE
+
+Toinclude<-c("ATRT, MYC","ATRT, SHH","ATRT, TYR" )
+
+
+#fetch the data
+clinical_d_filtered<- clinical_data2[clinical_data2$MOLECULAR_SUBTYPE %in% Toinclude,]
+
+#now we want to only have the expression data of samples we just chose in the clinical data 
+metadata_sample_ids <- clinical_d_filtered$SAMPLE_ID
+## metadata_sample_ids <- clinical_data2$SAMPLE_ID
+filtered_expr_data2 <- expr_data2[,colnames(expr_data2) %in% metadata_sample_ids]
+
+#filter clinical data a second time for maximal overlap
+Toinclude2 <- colnames(filtered_expr_data2)
+clinical_d_filtered2<-  clinical_d_filtered[ clinical_d_filtered$SAMPLE_ID %in% Toinclude2,]
+##clinical_d_filtered2<-  clinical_data2[ clinical_data2$SAMPLE_ID %in% Toinclude2,]
+
+#since some Sample Ids are duplicated, only keep representative entrys
+clinical_d_filtered3 <- clinical_d_filtered2 %>%
+  distinct(SAMPLE_ID, .keep_all =TRUE)
+
+counts <- filtered_expr_data2
+
+counts_log<- log2(counts + 1)
+
+
+name1 <- "Immune_supp"
+signature1 <-c("ARG1","SPP1","MIF","CD276","NECTIN2","HAVCR2","CTSB")
+Immune_supp <- colMeans(counts_log[signature1,])
+
+name3 <- "DAM"
+signature3 <- markers <- c("SPP1", "CTSB", "FTL", "CD9", "CTSD", "MIF","FTH1","CTSL","MIF","SOD2","VEGFA")
+DAM <- colMeans(counts_log[signature3,])
+
+name4 <- "CAM"
+signature4 <- markers <-c("MRC1", "SELENOP", "F13A1", "CD163", "C1QA", "LYVE1","FOLR2","CD209","SELENOP","LILRB5","CSF1R")
+CAM <- colMeans(counts_log[signature4,])
+
+data<- data.frame(CAM , DAM, Immune_supp )
+
+cor_matrix <- cor(data, method = "spearman")
+
+cor_df <- as.data.frame(as.table(cor_matrix))
+
+
+cor_pval <- function(mat) {
+  n <- ncol(mat)
+  p_mat <- matrix(NA, n, n)
+  colnames(p_mat) <- colnames(mat)
+  rownames(p_mat) <- colnames(mat)
+  
+  for (i in 1:n) {
+    for (j in 1:n) {
+      test <- cor.test(mat[, i], mat[, j], method = "spearman", exact = FALSE)
+      p_mat[i, j] <- test$p.value
+    }
+  }
+  return(p_mat)
+}
+
+p_matrix <- cor_pval(data)
+
+cor_df$pval <- as.vector(p_matrix)
+
+cor_df$label <- paste0(
+  round(cor_df$Freq, 2),
+  ifelse(cor_df$pval < 0.0001, "\n***", "")
+)
+
+x_vars <- c("CAM", "DAM")
+y_vars <- c("Immune_supp")
+
+cor_df_subset <- cor_df %>%
+  filter(Var1 %in% x_vars & Var2 %in% y_vars)
+
+ggplot(cor_df_subset, aes(x = Var1, y = Var2, fill = Freq)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = label), size = 5) +
+  scale_fill_gradient2(low = "lightyellow", mid = "white", high = "darkmagenta", midpoint = 0.5) +
+  theme_minimal() +
+  labs(
+    title = "Correlation between gene signatures",
+    x = "",
+    y = "",
+    fill = "Spearman_cor"
+  ) +
+  theme(axis.text.x = element_text(size = 12, colour = "black")) +
+  theme(axis.text.y = element_text(size = 12, colour = "black")) +
+  theme(title = element_text(size = 12, colour = "black"))+
+  coord_fixed()
+
+
+#Fig S10j
+
+seuratObject <- readRDS(file.path(dir,"ATRTall_FRP.rds"))
+DefaultAssay(seuratObject) <- "RNA"
+clusterList <- c("DAM","CAM")
+seuratObject_sub = subset(seuratObject, subset = predLR_rev %in% clusterList)
+
+mps = read_xlsx(file.path(dir,"Corelation Plot.xlsx"), sheet = 1,col_names = T)
+
+seuratObject_sub <- Seurat::AddModuleScore(object = seuratObject_sub , features = list(mps$Immune_suppression), ctrl = 50, name = "Immune_suppression")
+seuratObject_sub$Immunomodulatory <- seuratObject_sub$Immune_suppression1
+
+VlnPlot(seuratObject_sub, c("Immunomodulatory"), group.by = "predLR_rev", cols = c("darkmagenta","lightyellow"))
+
+metadata <- seuratObject_sub@meta.data
+results <- aov(Immunomodulatory~ predLR_rev, data = metadata)
+summary(results)
+TK<-TukeyHSD(results)
+TK
+
+```
+
+```{r}
+#Fig 5g, S10k
+cell_chat <- readRDS(file.path(dir,"ATRTTumImm_Cellchat.rds"))#load CellChat object
+df.net <- subsetCommunication(cell_chat)
+
+#Fig 5g
+my_interactions <- df.net[df.net$target%in% c("Tcells") & df.net$source %in% c("DAM","CAM","Microglia"), ]
+my_interactions$interaction_direction <- paste(my_interactions$source, "→", my_interactions$target)
+
+# Format LR pair for plotting
+my_interactions$LR_pair <- gsub("\\|", "–", my_interactions$interaction_name_2)
+
+my_interactions <- my_interactions[my_interactions$interaction_direction %in% c("DAM → Tcells","CAM → Tcells","Microglia → Tcells"),]
+my_interactions <- my_interactions[my_interactions$pathway_name  %in%  c("APP","FN1", "SPP1","MIF","NECTIN"), ]
+
+my_interactions$interaction_direction <- factor(
+  my_interactions$interaction_direction,
+  levels = c("DAM → Tcells","CAM → Tcells","Microglia → Tcells"
+  )
+)
+
+
+# Compute max prob per LR_pair across all sources
+lr_order <- my_interactions %>%
+  group_by(LR_pair) %>%
+  summarise(max_prob = max(prob, na.rm = TRUE)) %>%
+  arrange(desc(max_prob))  # sort descending by max prob
+
+my_interactions$LR_pair <- factor(my_interactions$LR_pair, levels = lr_order$LR_pair)
+
+library(scales)
+########
+my_interactions$pval[my_interactions$pval == 0] <- 1e-10
+
+my_interactions$pval_bin <- cut(
+  my_interactions$pval,
+  breaks = c(0, 0.001, 0.01, 0.05, 1),
+  labels = c("< 0.001", "< 0.01", "< 0.05", "≥ 0.05"),
+  include.lowest = TRUE
+)
+ggplot(my_interactions, aes(y = interaction_direction, x = LR_pair)) +
+  geom_point(aes(size = pval_bin, color = prob)) +
+  scale_color_viridis_c(option = "magma",direction = -1, name = "Interaction Strength") +
+  scale_size_manual(
+    values = c(
+      "< 0.001" = 6,
+      "< 0.01"  = 5,
+      "< 0.05"  = 4,
+      "≥ 0.05"  = 3# Adjust to visually reflect p-value
+    ), name = "p-value") +
+  labs(y="",
+       x = "Ligand–Receptor Pair"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    axis.text.x = element_text(angle = 45,size = 10, hjust = 1, colour = "black"),
+    axis.text.y = element_text( size = 14,colour = "black")
+  )
+
+#Fig S10k
+my_interactions <- df.net[df.net$target%in% c("DAM") & df.net$source %in% c("MYC_Mes", "SHH_MesGlial", "TYR_OTX2Malig"), ]
+
+my_interactions$interaction_direction <- paste(my_interactions$source, "→", my_interactions$target)
+
+# Format LR pair for plotting
+my_interactions$LR_pair <- gsub("\\|", "–", my_interactions$interaction_name_2)
+
+my_interactions <- my_interactions[my_interactions$interaction_direction %in% c("MYC_Mes → DAM", "SHH_MesGlial → DAM","TYR_OTX2Malig → DAM"),]
+                                                                            
+my_interactions <- my_interactions[my_interactions$pathway_name  %in%  c("APP", "SPP1","MIF","MK","NECTIN"), ]
+
+my_interactions$interaction_direction <- factor(
+  my_interactions$interaction_direction,
+  levels = c("MYC_Mes → DAM", "SHH_MesGlial → DAM","TYR_OTX2Malig → DAM" 
+  )
+)
+
+
+# Compute max prob per LR_pair across all sources
+lr_order <- my_interactions %>%
+  group_by(LR_pair) %>%
+  summarise(max_prob = max(prob, na.rm = TRUE)) %>%
+  arrange(desc(max_prob))  # sort descending by max prob
+
+my_interactions$LR_pair <- factor(my_interactions$LR_pair, levels = lr_order$LR_pair)
+
+my_interactions$pval[my_interactions$pval == 0] <- 1e-10
+
+my_interactions$pval_bin <- cut(
+  my_interactions$pval,
+  breaks = c(0, 0.001, 0.01, 0.05, 1),
+  labels = c("< 0.001", "< 0.01", "< 0.05", "≥ 0.05"),
+  include.lowest = TRUE
+)
+ggplot(my_interactions, aes(y = interaction_direction, x = LR_pair)) +
+  geom_point(aes(size = pval_bin, color = prob)) +
+  scale_color_viridis_c(option = "magma",direction = -1, name = "Interaction Strength") +
+  scale_size_manual(
+    values = c(
+      "< 0.001" = 6,
+      "< 0.01"  = 5,
+      "< 0.05"  = 4,
+      "≥ 0.05"  = 3# Adjust to visually reflect p-value
+    ), name = "p-value") +
+  labs(y="",
+       x = "Ligand–Receptor Pair"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    axis.text.x = element_text(angle = 45,size = 10, hjust = 1, colour = "black"),
+    axis.text.y = element_text( size = 14,colour = "black")
+  )
+
+```
+
+```{r}
+#Fig S10a
+df <- read_xlsx(file.path(dir,"SpatialSpotProp.xlsx"), sheet = 1, col_names = T)
+df <- as.data.frame(df)
+df$Group <- factor(
+  df$Group,
+  levels = c("ATRT-MYC", "ATRT-SHH", "ATRT-TYR")
+)
+
+# Arrange samples: MYC first, then SHH, then TYR
+df <- df %>%
+  arrange(Group)
+
+# Preserve this order on the x-axis
+df$Sample <- factor(
+  df$Sample,
+  levels = unique(df$Sample)
+)
+
+ggplot(df, aes(x = df$Sample, y = df$Myeloid_prop, fill = df$Group)) +
+  geom_bar(stat = "identity", width = 0.6) +
+  theme_classic() +
+  ylab("Myeloid proportion") +
+  xlab("Samples in spatial transcriptomics cohort")    + 
+  scale_fill_manual(values = c("ATRT-MYC"="palegreen", "ATRT-SHH"="lightcoral","ATRT-TYR" ="skyblue")) +
+  theme(legend.position = "right",
+        legend.text = element_text(size = 10),
+        legend.title = element_blank(),
+        axis.text.y = element_text(size = 10,hjust = 1),  # y-axis (GO terms)
+        axis.text.x = element_text(angle = 45, size = 10,hjust = 1),  # x-axis (counts)
+        axis.title = element_text(size = 10),
+        plot.title = element_blank(),
+        axis.line.x = element_blank())+
+  geom_hline(yintercept = 0, color = "black", size = 0.5)
+```
+
+```{r}
+#Fig S10b
+
+immune_NMF <- readRDS(file.path(dir,"ATRTallimmune_FRP_forNMF.rds"))
+mps = read_xlsx(file.path(dir,"Corelation Plot.xlsx"), sheet = 2,col_names = T)
+
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$DAM), ctrl = 50, name = "DAM")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$CAM), ctrl = 50, name = "CAM")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$Microglia), ctrl = 50, name = "Microglia")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$Monocytes), ctrl = 50, name = "Monocytes")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$Proliferating), ctrl = 50, name = "Proliferating")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$cDC), ctrl = 50, name = "cDC")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$pDC), ctrl = 50, name = "pDC")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$Bcell), ctrl = 50, name = "Bcell")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$Tcell), ctrl = 50, name = "Tcell")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$IFNsig), ctrl = 50, name = "IFNresp")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$Stress), ctrl = 50, name = "Stress")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$MP1), ctrl = 50, name = "MP1")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$MP2), ctrl = 50, name = "MP2")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$MP3), ctrl = 50, name = "MP3")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$MP4), ctrl = 50, name = "MP4")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$MP5), ctrl = 50, name = "MP5")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$MP6), ctrl = 50, name = "MP6")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$MP7), ctrl = 50, name = "MP7")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$MP8), ctrl = 50, name = "MP8")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$MP9), ctrl = 50, name = "MP9")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$MP10), ctrl = 50, name = "MP10")
+immune_NMF<- Seurat::AddModuleScore(object = immune_NMF, features = list(mps$MP11), ctrl = 50, name = "MP11")
+
+immune_NMFcor <- NULL
+
+immune_NMFcor$DAM <- immune_NMF$DAM1
+immune_NMFcor$CAM <- immune_NMF$CAM1
+immune_NMFcor$Microglia <- immune_NMF$Microglia1
+immune_NMFcor$Monocytes <- immune_NMF$Monocytes1
+immune_NMFcor$Proliferating <- immune_NMF$Proliferating1
+immune_NMFcor$cDC <- immune_NMF$cDC1
+immune_NMFcor$pDC <- immune_NMF$pDC1
+immune_NMFcor$Bcell <- immune_NMF$Bcell1
+immune_NMFcor$Tcell <- immune_NMF$Tcell1
+immune_NMFcor$IFNresp <- immune_NMF$IFNresp1
+immune_NMFcor$Stress <- immune_NMF$Stress1
+immune_NMFcor$MP1 <- immune_NMF$MP11
+immune_NMFcor$MP2 <- immune_NMF$MP21
+immune_NMFcor$MP3 <- immune_NMF$MP31
+immune_NMFcor$MP4 <- immune_NMF$MP41
+immune_NMFcor$MP5 <- immune_NMF$MP51
+immune_NMFcor$MP6 <- immune_NMF$MP61
+immune_NMFcor$MP7 <- immune_NMF$MP71
+immune_NMFcor$MP8 <- immune_NMF$MP81
+immune_NMFcor$MP9 <- immune_NMF$MP91
+immune_NMFcor$MP10 <- immune_NMF$MP101
+immune_NMFcor$MP11 <- immune_NMF$MP111
+
+immune_NMFcor1 <- as.data.frame(immune_NMFcor)
+
+
+cor(immune_NMFcor1)
+cor= round(cor(immune_NMFcor1), 1) # rounding off to 3 decimal figure
+corrplot(cor)
+
+cor_plot <- cor[c(12:15,18,19,16,17,20:22),c(9,11,4,1,2,3,5,10,8,7,6)]
+pheatmap(cor_plot, scale = "none", cluster_rows = F, cluster_cols = F ,
+         fontsize_col = 12,fontsize_row = 12,
+         color=colorRampPalette(c("lightyellow", "white", "darkmagenta"))(30), width = , height = 12)
+
+```
+
+```{r}
+#Fig S10d
+
+df <- read_excel(file.path(dir,"DAMs for Venn Diagram.xlsx"),col_names = T, sheet = 1)
+
+# Check column names
+colnames(df)
+
+DAM  <- unique(na.omit(df[[1]]))
+TYR <- unique(na.omit(df[[2]]))
+MYC <- unique(na.omit(df[[3]]))
+SHH <- unique(na.omit(df[[4]]))
+
+DAM_TYR <- intersect(DAM, TYR)
+DAM_MYC <- intersect(DAM, MYC)
+DAM_SHH <- intersect(DAM, SHH)
+
+length(DAM_TYR)
+length(DAM_MYC)
+length(DAM_SHH)
+
+DAM_TYR
+DAM_MYC
+DAM_SHH
+
+TYR_MYC_SHH <- Reduce(intersect, list(TYR, MYC, SHH))
+
+length(TYR_MYC_SHH)
+TYR_MYC_SHH
+
+all_four <- Reduce(intersect, list(DAM, TYR, MYC, SHH))
+
+length(all_four)
+all_four
+#gene_list <- list(DAM=DAM, Three =TYR_MYC_SHH)
+gene_list <- list(
+  DAM = DAM,# change the name here how u want it to appear in the diagram
+  TYR = TYR,
+  MYC = MYC,
+  SHH = SHH
+)
+ggVennDiagram(
+  gene_list,
+  label = "count"
+)+
+  scale_fill_viridis_c(
+    option = "magma",
+    direction = -1
+  ) 
+
+overlap_summary <- data.frame(
+  Comparison = c(
+    "DAM vs TYR",
+    "DAM vs MYC",
+    "DAM vs SHH",
+    "TYR vs MYC",
+    "TYR vs SHH",
+    "MYC vs SHH",
+    "TYR vs MYC vs SHH",
+    "All four"
+  ),
+  
+  Number_of_genes = c(
+    length(DAM_TYR),
+    length(DAM_MYC),
+    length(DAM_SHH),
+    length(TYR_MYC),
+    length(TYR_SHH),
+    length(MYC_SHH),
+    length(TYR_MYC_SHH),
+    length(all_four)
+  )
+)
+
+overlap_summary
+
+df <- read_excel(file.path(dir,"DAMs for Venn Diagram.xlsx"),col_names = T, sheet = 2)
+
+# Check column names
+colnames(df)
+
+CAM  <- unique(na.omit(df[[1]]))
+TYR <- unique(na.omit(df[[2]]))
+MYC <- unique(na.omit(df[[3]]))
+SHH <- unique(na.omit(df[[4]]))
+
+CAM_TYR <- intersect(CAM, TYR)
+CAM_MYC <- intersect(CAM, MYC)
+CAM_SHH <- intersect(CAM, SHH)
+
+length(CAM_TYR)
+length(CAM_MYC)
+length(CAM_SHH)
+
+CAM_TYR
+CAM_MYC
+CAM_SHH
+
+TYR_MYC_SHH <- Reduce(intersect, list(TYR, MYC, SHH))
+
+length(TYR_MYC_SHH)
+TYR_MYC_SHH
+
+all_four <- Reduce(intersect, list(CAM, TYR, MYC, SHH))
+
+length(all_four)
+all_four
+#gene_list <- list(DAM=DAM, Three =TYR_MYC_SHH)
+gene_list <- list(
+  CAM = CAM,# change the name here how u want it to appear in the diagram
+  TYR = TYR,
+  MYC = MYC,
+  SHH = SHH
+)
+ggVennDiagram(
+  gene_list,
+  label = "count"
+)+
+  scale_fill_viridis_c(
+    option = "magma",
+    direction = -1
+  ) 
+
+overlap_summary <- data.frame(
+  Comparison = c(
+    "CAM vs TYR",
+    "CAM vs MYC",
+    "CAM vs SHH",
+    "TYR vs MYC",
+    "TYR vs SHH",
+    "MYC vs SHH",
+    "TYR vs MYC vs SHH",
+    "All four"
+  ),
+  
+  Number_of_genes = c(
+    length(CAM_TYR),
+    length(CAM_MYC),
+    length(CAM_SHH),
+    length(TYR_MYC),
+    length(TYR_SHH),
+    length(MYC_SHH),
+    length(TYR_MYC_SHH),
+    length(all_four)
+  )
+)
+
+overlap_summary
+
+df <- read_excel(file.path(dir,"DAMs for Venn Diagram.xlsx"),col_names = T, sheet = 3)
+
+# Check column names
+colnames(df)
+
+MG  <- unique(na.omit(df[[1]]))
+TYR <- unique(na.omit(df[[2]]))
+MYC <- unique(na.omit(df[[3]]))
+SHH <- unique(na.omit(df[[4]]))
+
+MG_TYR <- intersect(MG, TYR)
+MG_MYC <- intersect(MG, MYC)
+MG_SHH <- intersect(MG, SHH)
+
+length(MG_TYR)
+length(MG_MYC)
+length(MG_SHH)
+
+MG_TYR
+MG_MYC
+MG_SHH
+
+TYR_MYC_SHH <- Reduce(intersect, list(TYR, MYC, SHH))
+
+length(TYR_MYC_SHH)
+TYR_MYC_SHH
+
+all_four <- Reduce(intersect, list(MG, TYR, MYC, SHH))
+
+length(all_four)
+all_four
+#gene_list <- list(DAM=DAM, Three =TYR_MYC_SHH)
+gene_list <- list(
+  MG = MG,# change the name here how u want it to appear in the diagram
+  TYR = TYR,
+  MYC = MYC,
+  SHH = SHH
+)
+ggVennDiagram(
+  gene_list,
+  label = "count"
+)+
+  scale_fill_viridis_c(
+    option = "magma",
+    direction = -1
+  ) 
+
+overlap_summary <- data.frame(
+  Comparison = c(
+    "MG vs TYR",
+    "MG vs MYC",
+    "MG vs SHH",
+    "TYR vs MYC",
+    "TYR vs SHH",
+    "MYC vs SHH",
+    "TYR vs MYC vs SHH",
+    "All four"
+  ),
+  
+  Number_of_genes = c(
+    length(MG_TYR),
+    length(MG_MYC),
+    length(MG_SHH),
+    length(TYR_MYC),
+    length(TYR_SHH),
+    length(MYC_SHH),
+    length(TYR_MYC_SHH),
+    length(all_four)
+  )
+)
+
+overlap_summary
+  
+```
+
+```{r}
+#Fig S10 i
+df <- read_excel(file.path(dir,"DAMs for Venn Diagram.xlsx"),col_names = T, sheet = 4)
+DAM  <- unique(na.omit(df[[1]]))
+MYC_AngioMye <- unique(na.omit(df[[2]]))
+MYC_PhagoMye <- unique(na.omit(df[[3]]))
+
+DAM_MYC_PhagoMye <- intersect(DAM, MYC_PhagoMye)
+DAM_MYC_AngioMye <- intersect(DAM, MYC_AngioMye)
+
+length(DAM_MYC_PhagoMye)
+length(DAM_MYC_AngioMye)
+
+DAM_MYC_PhagoMye
+DAM_MYC_AngioMye
+library(ggplot2)
+
+p1 <- ggvenn::ggvenn(
+  list(DAM = DAM, MYC_PhagoMye = MYC_PhagoMye),
+  fill_color = c("#440154", "gold"),
+  show_elements = 
+)  +
+  theme(plot.margin = margin(t = 25))
+
+p2 <- ggvenn::ggvenn(
+  list(DAM = DAM, MYC_AngioMye = MYC_AngioMye),
+  fill_color = c("#440154", "deeppink"),
+  show_elements = 
+) +
+  theme(plot.margin = margin(t = 25))
+
+(p1 | p2)
+
+```
+
